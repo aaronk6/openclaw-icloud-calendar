@@ -43,4 +43,22 @@ describe("plugin entry", () => {
     expect(parsed.error.code).toBe("not_configured");
     expect(a.logs.some((l) => l.includes("not configured"))).toBe(true);
   });
+
+  it("does not cache a configuration error", async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("", { status: 401 })) as typeof fetch;
+    delete process.env.ICLOUD_APP_PASSWORD;
+    try {
+      const a = fakeApi({ appleId: "a@b.com" });
+      (plugin as unknown as { register: (api: unknown) => void }).register(a.api);
+      const first = JSON.parse((await a.tools[0].execute("1", {})).content[0].text);
+      expect(first.error.code).toBe("not_configured");
+      process.env.ICLOUD_APP_PASSWORD = "abcd-efgh-ijkl-mnop";
+      const second = JSON.parse((await a.tools[0].execute("2", {})).content[0].text);
+      expect(second.error.code).toBe("auth_failed");
+    } finally {
+      delete process.env.ICLOUD_APP_PASSWORD;
+      globalThis.fetch = realFetch;
+    }
+  });
 });

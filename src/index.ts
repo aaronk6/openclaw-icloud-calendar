@@ -53,18 +53,17 @@ const pluginEntry: OpenClawPluginDefinition = definePluginEntry({
     // whole gateway. Once resolved, the client/session are cached; secrets
     // are held only in this closure.
     let ctx: Context | null = null;
-    let configError: string | null = null;
     let readOnlyFromConfig = raw?.readOnly === true;
 
     async function getContext(): Promise<Context> {
       if (ctx) return ctx;
-      if (configError) throw new CalDavError("not_configured", configError);
       let config: ResolvedConfig;
       try {
+        // Not cached on failure: a credential supplied through the environment
+        // or a secrets file can appear without this plugin being registered again.
         config = resolveConfig(raw);
       } catch (e) {
-        configError = e instanceof Error ? e.message : String(e);
-        log?.warn?.(`icloud-calendar: not configured: ${configError}`);
+        log?.warn?.(`icloud-calendar: not configured: ${e instanceof Error ? e.message : String(e)}`);
         throw e;
       }
       readOnlyFromConfig = config.readOnly;

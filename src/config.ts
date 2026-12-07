@@ -79,7 +79,7 @@ export function resolveSecretRef(ref: SecretRef, secretsPath = join(homedir(), "
       throw new CalDavError(
         "not_configured",
         `appPassword SecretRef (source "${String((ref as { source?: unknown }).source)}") was not resolved by the gateway. ` +
-          "This source needs an OpenClaw version that resolves plugin secret inputs; check `openclaw secrets audit` and reload secrets.",
+          "This source needs an OpenClaw version that resolves plugin secret inputs. If the plugin was installed while the gateway was running, restart the gateway; otherwise check `openclaw secrets audit`.",
       );
   }
 }
