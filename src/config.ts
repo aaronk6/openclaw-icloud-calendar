@@ -103,7 +103,9 @@ function resolveSecretValue(value: string | SecretRef | undefined, envFallback: 
 
 export function resolveConfig(raw: RawPluginConfig | undefined, env: NodeJS.ProcessEnv = process.env): ResolvedConfig {
   const appleId = (typeof raw?.appleId === "string" && expandEnv(raw.appleId)) || env.ICLOUD_APPLE_ID || "";
-  const appPassword = resolveSecretValue(raw?.appPassword, "ICLOUD_APP_PASSWORD") ?? "";
+  // App-specific passwords never contain whitespace; a pasted or file-backed
+  // secret often carries a trailing newline, which iCloud answers with 401.
+  const appPassword = (resolveSecretValue(raw?.appPassword, "ICLOUD_APP_PASSWORD") ?? "").trim();
   if (!appleId) throw new CalDavError("not_configured", "appleId is not configured (set plugin config appleId or ICLOUD_APPLE_ID)");
   if (!appPassword) throw new CalDavError("not_configured", "appPassword is not configured (set plugin config appPassword, a SecretRef, or ICLOUD_APP_PASSWORD)");
 

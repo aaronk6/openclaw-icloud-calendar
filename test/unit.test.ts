@@ -369,6 +369,8 @@ describe("config", () => {
     expect(c.appPassword).toBe("pw");
     expect(c.serverUrl).toBe("https://caldav.icloud.com");
     expect(() => resolveConfig({ appleId: "a@b.com", appPassword: "x", timezone: "Nope/Zone" })).toThrow(/time zone/);
+    expect(resolveConfig({ appleId: "a@b.com", appPassword: " abcd-efgh-ijkl-mnop\n" }, {}).appPassword).toBe("abcd-efgh-ijkl-mnop");
+    expect(() => resolveConfig({ appleId: "a@b.com", appPassword: " \n" }, {})).toThrow(/appPassword/);
     expect(() => resolveConfig({ appleId: "a@b.com" }, {})).toThrow(/appPassword/);
     const ref = resolveConfig({ appleId: "a@b.com", appPassword: { source: "env", provider: "env", id: "TEST_ICLOUD_PW" } });
     expect(ref.appPassword).toBe("pw");
