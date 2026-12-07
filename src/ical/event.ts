@@ -6,6 +6,7 @@ import { invalidInput } from "../errors.js";
 import {
   escapeText,
   getProp,
+  hasControlChars,
   getProps,
   parseICalendar,
   removeProp,
@@ -312,6 +313,14 @@ function applyOptionalText(v: Component, name: string, value: string | null | un
   else setProp(v, name, escapeText(value));
 }
 
+/** URL is a URI value, not TEXT: it is written unescaped, so it must not carry control characters. */
+function checkedUrl(url: string): string {
+  const u = url.trim();
+  if (hasControlChars(u)) throw invalidInput("url must not contain line breaks or other control characters");
+  if (u.length > 2048) throw invalidInput("url is too long (max 2048 characters)");
+  return u;
+}
+
 function applyAlarms(v: Component, alarms: number[] | null | undefined): void {
   if (alarms === undefined) return;
   v.children = v.children.filter((c) => c.name !== "VALARM");
@@ -359,7 +368,7 @@ export function buildNewEvent(input: EventInput, tz: string, uid: string): { ics
   applyTimes(v, times);
   applyOptionalText(v, "LOCATION", input.location);
   applyOptionalText(v, "DESCRIPTION", input.notes);
-  if (input.url) setProp(v, "URL", input.url);
+  if (input.url) setProp(v, "URL", checkedUrl(input.url));
   applyRecurrence(v, input.recurrence, tz, times.allDay);
   applyAlarms(v, input.alarms);
   const vcal: Component = {
@@ -414,7 +423,7 @@ export function patchEvent(parsed: ParsedEvent, current: Event, input: EventInpu
   applyOptionalText(v, "DESCRIPTION", input.notes);
   if (input.url !== undefined) {
     if (input.url === null || input.url === "") removeProp(v, "URL");
-    else setProp(v, "URL", input.url);
+    else setProp(v, "URL", checkedUrl(input.url));
   }
   const allDayNow = getProp(v, "DTSTART")?.params.VALUE === "DATE";
   applyRecurrence(v, input.recurrence, tz, allDayNow);

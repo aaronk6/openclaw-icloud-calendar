@@ -9,6 +9,7 @@ import { extractUid, getObject, queryByUid, queryEventsInRange, type CalendarObj
 import { CalDavError, invalidInput, notFound } from "../errors.js";
 import { buildNewEvent, componentToEvent, parseEventDocument, patchEvent, resolveTimes, type Event, type EventInput } from "../ical/event.js";
 import type { Recurrence } from "../ical/rrule.js";
+import { markUntrustedText, unmarkText } from "../sanitize.js";
 import { formatDateOnly, formatIsoInZone, parseInput, zonedToUtc } from "../ical/tz.js";
 
 /** Drop null-valued keys (models often send null for unused optional fields). */
@@ -64,12 +65,22 @@ async function allowedCalendars(ctx: Context, force = false): Promise<CalendarIn
   return all.filter((c) => needles.includes(c.id.toLowerCase()) || needles.includes(c.name.toLowerCase()));
 }
 
-async function resolveAllowedCalendar(ctx: Context, idOrName: string): Promise<CalendarInfo> {
-  const cal = await ctx.session.resolveCalendar(idOrName);
+/** Calendar names are set by whoever owns/shares the calendar: mark them when echoing into error text. */
+function describeCalendars(cals: CalendarInfo[]): string {
+  return cals.length ? markUntrustedText(cals.map((c) => `${c.name} (${c.id})`).join(", "), "calendar names") : "none";
+}
+
+async function resolveAllowedCalendar(ctx: Context, rawIdOrName: string): Promise<CalendarInfo> {
+  // Accept a name exactly as returned by the tools (wrapped in untrusted-data markers).
+  const idOrName = unmarkText(rawIdOrName);
+  // Resolve within the allowlist only, so calendars outside it are neither usable nor disclosed.
   const allowed = await allowedCalendars(ctx);
-  if (!allowed.some((c) => c.href === cal.href)) {
-    throw notFound(`Calendar "${idOrName}" is not in the configured allowlist. Available: ${allowed.map((c) => `${c.name} (${c.id})`).join(", ") || "none"}`);
-  }
+  const needle = idOrName.trim().toLowerCase();
+  const cal =
+    allowed.find((c) => c.id.toLowerCase() === needle) ??
+    allowed.find((c) => c.name.toLowerCase() === needle) ??
+    allowed.find((c) => c.href.toLowerCase() === needle);
+  if (!cal) throw notFound(`Calendar not found or not in the configured allowlist. Available: ${describeCalendars(allowed)}`);
   return cal;
 }
 
@@ -170,19 +181,19 @@ function toInstant(p: ReturnType<typeof parseInput>, tz: string, endOfDay: boole
 
 async function locate(ctx: Context, uid: string, calendar?: string, unique = false): Promise<CalendarObject> {
   if (!uid || !uid.trim()) throw invalidInput("uid is required");
-  const u = uid.trim();
+  const u = normaliseUid(uid);
   return withRefresh(ctx, async () => {
     if (calendar) {
       const cal = await resolveAllowedCalendar(ctx, calendar);
       const obj = await queryByUid(ctx.session.client, cal, u);
-      if (!obj) throw notFound(`No event with uid "${u}" in calendar "${cal.name}"`);
+      if (!obj) throw notFound(`No event with this uid in calendar ${markUntrustedText(cal.name, "calendar.name")}`);
       return obj;
     }
     const cals = await allowedCalendars(ctx);
     const found = await Promise.all(cals.map((cal) => queryByUid(ctx.session.client, cal, u)));
     if (unique && found.filter(Boolean).length > 1) throw invalidInput("Multiple calendars contain this UID; specify calendar for writes");
     const obj = found.find((o): o is CalendarObject => !!o);
-    if (!obj) throw notFound(`No event with uid "${u}" in any accessible calendar`);
+    if (!obj) throw notFound("No event with this uid in any accessible calendar");
     return obj;
   });
 }
@@ -202,7 +213,7 @@ export interface CreateParams extends WireEventInput {
 
 function assertWritable(ctx: Context, cal: CalendarInfo): void {
   if (ctx.config.readOnly) throw new CalDavError("read_only_calendar", "This plugin is configured readOnly");
-  if (cal.readOnly) throw new CalDavError("read_only_calendar", `Calendar "${cal.name}" is read-only (subscribed, shared read-only, or Birthdays)`);
+  if (cal.readOnly) throw new CalDavError("read_only_calendar", `Calendar ${markUntrustedText(cal.name, "calendar.name")} is read-only (subscribed, shared read-only, or Birthdays)`);
 }
 
 interface Verification {
@@ -305,8 +316,13 @@ export async function handleDelete(ctx: Context, params: { uid: string; calendar
   return { deleted: true, uid: ev.uid, calendar: obj.calendar.name, title: ev.title };
 }
 
+/** Accept a uid exactly as returned by the tools (possibly wrapped in untrusted-data markers). */
+function normaliseUid(uid: string): string {
+  return unmarkText(uid).trim();
+}
+
 function assertIdentity(obj: CalendarObject, uid: string): void {
-  if (extractUid(obj.ics) !== uid.trim()) throw new CalDavError("conflict", "The resource identity changed; refusing to mutate a different event");
+  if (extractUid(obj.ics) !== normaliseUid(uid)) throw new CalDavError("conflict", "The resource identity changed; refusing to mutate a different event");
 }
 
 export type { Event, EventInput, Recurrence };

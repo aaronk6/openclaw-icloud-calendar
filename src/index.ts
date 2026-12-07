@@ -12,7 +12,7 @@ import { CalDavClient } from "./caldav/client.js";
 import { Session } from "./caldav/discovery.js";
 import { resolveConfig, type RawPluginConfig, type ResolvedConfig } from "./config.js";
 import { CalDavError } from "./errors.js";
-import { datamarkingPreamble, markCalendar, markEvent } from "./sanitize.js";
+import { datamarkingPreamble, markCalendar, markEvent, markId, markUntrustedText } from "./sanitize.js";
 import { handleCreate, handleDelete, handleEvents, handleGet, handleList, handleUpdate, type Context } from "./tools/handlers.js";
 import { createSchema, deleteSchema, eventsSchema, getSchema, listSchema, updateSchema } from "./tools/schemas.js";
 
@@ -100,7 +100,16 @@ const pluginEntry: OpenClawPluginDefinition = definePluginEntry({
         try {
           const c = await getContext();
           const res = await handleEvents(c, params as EventsParams);
-          return ok({ preamble: datamarkingPreamble(), ...res, events: res.events.map(markEvent) }, { action: "events", count: res.count, truncated: res.truncated });
+          return ok(
+            {
+              preamble: datamarkingPreamble(),
+              ...res,
+              ...(Array.isArray(res.calendars) ? { calendars: res.calendars.map((n) => markUntrustedText(n, "calendar.name")) } : {}),
+              events: res.events.map(markEvent),
+              ...(res.warnings ? { warnings: res.warnings.map((w) => markUntrustedText(w, "warning")) } : {}),
+            },
+            { action: "events", count: res.count, truncated: res.truncated },
+          );
         } catch (e) {
           return fail(e, "events");
         }
@@ -135,7 +144,7 @@ const pluginEntry: OpenClawPluginDefinition = definePluginEntry({
           try {
             const c = await getContext();
             const res = await handleCreate(c, params as CreateParams);
-            return ok({ success: true, event: markEvent(res.event), verification: res.verification }, { action: "create", uid: res.event.uid });
+            return ok({ success: true, preamble: datamarkingPreamble(), event: markEvent(res.event), verification: res.verification }, { action: "create", uid: res.event.uid });
           } catch (e) {
             return fail(e, "create");
           }
@@ -152,7 +161,7 @@ const pluginEntry: OpenClawPluginDefinition = definePluginEntry({
           try {
             const c = await getContext();
             const res = await handleUpdate(c, params as UpdateParams);
-            return ok({ success: true, event: markEvent(res.event), ...(res.verification ? { verification: res.verification } : {}) }, { action: "update", uid: res.event.uid });
+            return ok({ success: true, preamble: datamarkingPreamble(), event: markEvent(res.event), ...(res.verification ? { verification: res.verification } : {}) }, { action: "update", uid: res.event.uid });
           } catch (e) {
             return fail(e, "update");
           }
@@ -168,7 +177,17 @@ const pluginEntry: OpenClawPluginDefinition = definePluginEntry({
           try {
             const c = await getContext();
             const res = await handleDelete(c, params as DeleteParams);
-            return ok({ success: true, ...res }, { action: "delete", uid: res.uid });
+            return ok(
+              {
+                success: true,
+                preamble: datamarkingPreamble(),
+                ...res,
+                ...(typeof res.uid === "string" && res.uid ? { uid: markId(res.uid, "event.uid") } : {}),
+                ...(typeof res.title === "string" && res.title ? { title: markUntrustedText(res.title, "event.title") } : {}),
+                ...(typeof res.calendar === "string" && res.calendar ? { calendar: markUntrustedText(res.calendar, "calendar.name") } : {}),
+              },
+              { action: "delete", uid: res.uid },
+            );
           } catch (e) {
             return fail(e, "delete");
           }

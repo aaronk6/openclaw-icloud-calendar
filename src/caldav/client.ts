@@ -10,6 +10,7 @@
  */
 
 import { CalDavError } from "../errors.js";
+import { markUntrustedText } from "../sanitize.js";
 import { parseMultiStatus, type MultiStatusResponse } from "./xml.js";
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -178,7 +179,7 @@ export class CalDavClient {
       default:
         throw new CalDavError(
           "server_error",
-          `${method} ${path}: HTTP ${status}${body ? " " + body.slice(0, 200).replace(/\s+/g, " ") : ""}`,
+          `${method} ${path}: HTTP ${status}${body.trim() ? " " + markUntrustedText(body.slice(0, 200).replace(/\s+/g, " ").trim(), "server response") : ""}`,
           status,
         );
     }

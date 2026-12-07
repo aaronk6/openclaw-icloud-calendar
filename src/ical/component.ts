@@ -115,6 +115,8 @@ export function serializeProperty(p: Property): string {
     line += `;${k}=${needsQuoting(v) ? `"${v}"` : v}`;
   }
   line += `:${p.value}`;
+  // Last line of defence: a raw line break in a name, parameter or value would inject a content line.
+  if (/[\r\n]/.test(line)) throw new Error(`Refusing to serialize iCalendar property ${p.name.replace(/[^A-Za-z0-9-]/g, "?")} containing a line break`);
   return fold(line);
 }
 
@@ -155,7 +157,19 @@ export function removeProp(c: Component, name: string): void {
 
 /** Escape a TEXT value (RFC 5545 §3.3.11). */
 export function escapeText(s: string): string {
-  return s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r?\n/g, "\\n");
+  return stripControlChars(s.replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\r\n|\r|\n/g, "\\n"));
+}
+
+/** True if the string contains a C0 control character or DEL (includes CR and LF). */
+export function hasControlChars(s: string): boolean {
+  // eslint-disable-next-line no-control-regex
+  return /[\u0000-\u001f\u007f]/.test(s);
+}
+
+/** Remove C0 control characters (except TAB) and DEL; a raw one could start a new content line. */
+function stripControlChars(s: string): string {
+  // eslint-disable-next-line no-control-regex
+  return s.replace(/[\u0000-\u0008\u000a-\u001f\u007f]/g, "");
 }
 
 export function unescapeText(s: string): string {

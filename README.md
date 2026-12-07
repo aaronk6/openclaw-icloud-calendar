@@ -103,9 +103,14 @@ openclaw plugins install clawhub:openclaw-icloud-calendar
 - **UID lookup.** iCloud answers `calendar-query` UID prop-filters with a bare 412, so lookups try
   `GET <calendar>/<uid>.ics` first (how Apple clients and this plugin name objects) and fall back to
   scanning the calendar. Pass `calendar` to update/get/delete when you know it; it avoids the scan.
-- **Untrusted content.** Titles, notes, locations and URLs are wrapped in per-session
+- **Untrusted content.** Titles, notes, locations, URLs and calendar names are wrapped in per-session
   `[UNTRUSTED_CALENDAR_DATA_…]` markers and instruction-like text is flagged, so the agent does not
-  treat invitation text as commands.
+  treat invitation text as commands. UIDs that are not opaque identifiers, non-standard `STATUS`
+  values, raw recurrence rules, warnings and server error excerpts are wrapped too. The tools accept
+  a wrapped uid or calendar name back unchanged.
+- **Input hygiene.** `url` is rejected if it contains line breaks or other control characters, and
+  control characters in text fields are escaped or dropped, so tool input cannot add iCalendar
+  properties (for example `ATTENDEE`) the plugin does not model.
 - **Errors.** Tool results carry `error.code`: `auth_failed`, `not_found`, `conflict`,
   `read_only_calendar`, `invalid_input`, `not_configured`, `server_error`.
 
