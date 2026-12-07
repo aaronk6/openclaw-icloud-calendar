@@ -281,14 +281,14 @@ describe("event", () => {
     expect(ev.end).toBe("2026-08-20T10:30:00-07:00");
   });
 
-  it("builds a new timed event in UTC with alarms and recurrence", () => {
+  it("builds a new timed event in the configured zone with alarms and recurrence", () => {
     const { ics } = buildNewEvent(
       { title: "Dentist; visit", start: "2026-08-20T14:30", duration: 45, location: "Clinic, Downtown", notes: "Line1\nLine2", alarms: [30, 1440], recurrence: { frequency: "MONTHLY", byMonthDay: [20], count: 3 } },
       TZ,
       "UID-1",
     );
-    expect(ics).toContain("DTSTART:20260820T213000Z");
-    expect(ics).toContain("DTEND:20260820T221500Z");
+    expect(ics).toContain("DTSTART;TZID=America/Los_Angeles:20260820T143000");
+    expect(ics).toContain("DTEND;TZID=America/Los_Angeles:20260820T151500");
     expect(ics).toContain("SUMMARY:Dentist\\; visit");
     expect(ics).toContain("LOCATION:Clinic\\, Downtown");
     expect(ics).toContain("DESCRIPTION:Line1\\nLine2");
@@ -301,6 +301,36 @@ describe("event", () => {
     expect(ev.start).toBe("2026-08-20T14:30:00-07:00");
     expect(ev.end).toBe("2026-08-20T15:15:00-07:00");
     expect(ev.alarms).toEqual([30, 1440]);
+  });
+
+  it("writes an offset or Z input as wall-clock time in the configured zone", () => {
+    const { ics } = buildNewEvent({ title: "Call", start: "2026-12-07T16:30:00Z", duration: 60 }, "Europe/Berlin", "UID-TZ");
+    expect(ics).toContain("DTSTART;TZID=Europe/Berlin:20261207T173000");
+    expect(ics).toContain("DTEND;TZID=Europe/Berlin:20261207T183000");
+  });
+
+  it("keeps UTC values when the configured zone is UTC", () => {
+    const { ics } = buildNewEvent({ title: "Call", start: "2026-12-07T16:30", duration: 60 }, "UTC", "UID-UTC");
+    expect(ics).toContain("DTSTART:20261207T163000Z");
+    expect(ics).toContain("DTEND:20261207T173000Z");
+  });
+
+  it("keeps an existing UTC event in UTC when its time changes", () => {
+    const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nSUMMARY:U\r\nDTSTART:20261207T163000Z\r\nDTEND:20261207T173000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    const parsed = parseEventDocument(ics);
+    const current = componentToEvent(parsed, { tz: "Europe/Berlin", calendarId: "c", calendarName: "C", readOnly: false });
+    const out = patchEvent(parsed, current, { start: "2026-12-07T18:30" }, "Europe/Berlin");
+    expect(out).toContain("DTSTART:20261207T173000Z");
+    expect(out).toContain("DTEND:20261207T183000Z");
+  });
+
+  it("gives an all-day event the configured zone when it becomes timed", () => {
+    const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:u\r\nSUMMARY:D\r\nDTSTART;VALUE=DATE:20261207\r\nDTEND;VALUE=DATE:20261208\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+    const parsed = parseEventDocument(ics);
+    const current = componentToEvent(parsed, { tz: "Europe/Berlin", calendarId: "c", calendarName: "C", readOnly: false });
+    const out = patchEvent(parsed, current, { start: "2026-12-07T17:30", duration: 60 }, "Europe/Berlin");
+    expect(out).toContain("DTSTART;TZID=Europe/Berlin:20261207T173000");
+    expect(out).toContain("DTEND;TZID=Europe/Berlin:20261207T183000");
   });
 
   it("builds all-day events with exclusive DTEND", () => {

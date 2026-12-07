@@ -296,14 +296,33 @@ function cmp(a: { year: number; month: number; day: number }, b: { year: number;
   return a.year - b.year || a.month - b.month || a.day - b.day;
 }
 
-function applyTimes(v: Component, t: ResolvedTimes): void {
+/** How a timed DTSTART/DTEND is written: wall-clock time with a TZID, floating wall-clock time, or UTC. */
+type TimeForm = { kind: "zoned"; zone: string } | { kind: "floating"; zone: string } | { kind: "utc" };
+
+/** New timed values carry the configured zone so clients show them as local and recurrences follow DST. */
+function zonedForm(tz: string): TimeForm {
+  return tz === "UTC" || tz === "Etc/UTC" ? { kind: "utc" } : { kind: "zoned", zone: tz };
+}
+
+function toICalLocal(date: Date, zone: string): string {
+  const p = partsInZone(date, zone);
+  return `${toICalDate(p.year, p.month, p.day)}T${[p.hour, p.minute, p.second].map((n) => String(n).padStart(2, "0")).join("")}`;
+}
+
+function applyTimes(v: Component, t: ResolvedTimes, form: TimeForm): void {
   removeProp(v, "DURATION");
   if (t.allDay && t.startDate && t.endDate) {
     setProp(v, "DTSTART", toICalDate(t.startDate.year, t.startDate.month, t.startDate.day), { VALUE: "DATE" });
     setProp(v, "DTEND", toICalDate(t.endDate.year, t.endDate.month, t.endDate.day), { VALUE: "DATE" });
   } else if (t.start && t.end) {
-    setProp(v, "DTSTART", toICalUtc(t.start));
-    setProp(v, "DTEND", toICalUtc(t.end));
+    if (form.kind === "utc") {
+      setProp(v, "DTSTART", toICalUtc(t.start));
+      setProp(v, "DTEND", toICalUtc(t.end));
+    } else {
+      const params: Record<string, string> = form.kind === "zoned" ? { TZID: form.zone } : {};
+      setProp(v, "DTSTART", toICalLocal(t.start, form.zone), params);
+      setProp(v, "DTEND", toICalLocal(t.end, form.zone), params);
+    }
   }
 }
 
@@ -365,7 +384,7 @@ export function buildNewEvent(input: EventInput, tz: string, uid: string): { ics
     ],
     children: [],
   };
-  applyTimes(v, times);
+  applyTimes(v, times, zonedForm(tz));
   applyOptionalText(v, "LOCATION", input.location);
   applyOptionalText(v, "DESCRIPTION", input.notes);
   if (input.url) setProp(v, "URL", checkedUrl(input.url));
@@ -394,21 +413,16 @@ export function patchEvent(parsed: ParsedEvent, current: Event, input: EventInpu
     const times = resolveTimes(input, tz, current);
     const originalStart = getProp(v, "DTSTART");
     const originalDate = originalStart ? parseICalDate(originalStart.value, originalStart.params, tz) : undefined;
-    applyTimes(v, times);
-    if (!times.allDay && originalDate?.kind === "datetime" && times.start && times.end) {
-      if (originalDate.tzid || originalDate.floating) {
-        const zone = originalDate.tzid ?? tz;
-        const params: Record<string, string> = originalDate.floating ? {} : { TZID: zone };
-        const localValue = (date: Date) => {
-          const p = partsInZone(date, zone);
-          return `${toICalDate(p.year, p.month, p.day)}T${[p.hour, p.minute, p.second].map(n => String(n).padStart(2, "0")).join("")}`;
-        };
-        setProp(v, "DTSTART", localValue(times.start), params);
-        setProp(v, "DTEND", localValue(times.end), params);
-      }
-      if (times.start.getTime() === originalDate.date.getTime() && originalStart) {
-        setProp(v, "DTSTART", originalStart.value, originalStart.params);
-      }
+    // Keep the form the event already has (its own TZID, floating, or UTC); an all-day event
+    // that becomes timed has none, so it gets the configured zone like a new event.
+    const form: TimeForm =
+      originalDate?.kind !== "datetime" ? zonedForm(tz)
+      : originalDate.floating ? { kind: "floating", zone: tz }
+      : originalDate.tzid ? { kind: "zoned", zone: originalDate.tzid }
+      : { kind: "utc" };
+    applyTimes(v, times, form);
+    if (!times.allDay && originalDate?.kind === "datetime" && times.start && originalStart && times.start.getTime() === originalDate.date.getTime()) {
+      setProp(v, "DTSTART", originalStart.value, originalStart.params);
     }
     if (times.allDay !== current.allDay) {
       // Switching all-day <-> timed invalidates per-instance overrides and RRULE date types.

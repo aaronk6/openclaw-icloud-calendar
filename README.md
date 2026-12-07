@@ -86,7 +86,9 @@ openclaw plugins install clawhub:openclaw-icloud-calendar
 
 - **Times.** Results are ISO 8601 with an offset in `timezone`; all-day events use `YYYY-MM-DD`
   with an inclusive `end`. Inputs may be naive local (`2026-08-20T09:00`), `Z`, or offset times.
-  Timed events are written to iCloud in UTC; all-day events as `VALUE=DATE`.
+  New timed events are written as local time with `TZID=<timezone>` (UTC only if `timezone` is
+  UTC), so calendar apps show them like events created locally and recurring events follow DST.
+  Updates keep the form an event already has. All-day events are written as `VALUE=DATE`.
 - **Recurring events.** Queries return the series master with `recurrence` and a best-effort
   `nextOccurrences` list within the queried range (daily/weekly/monthly/yearly with the common
   BYDAY/BYMONTHDAY forms). Exotic rules are passed through in `recurrence.raw`. Updates and deletes
